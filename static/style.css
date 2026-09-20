@@ -1,0 +1,217 @@
+/* Contents: fonts, colors and sizes, page, text, figures and tables, code,
+   entries, footer, notes, notes in the margin, print. */
+
+
+/* Fonts. Made by tools/make-fonts.py. */
+
+@font-face {
+  font-family: "Jfin Sans";
+  src: url("/fonts/body-regular.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Jfin Sans";
+  font-weight: bold;
+  src: url("/fonts/body-bold.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Jfin Sans";
+  font-style: italic;
+  src: url("/fonts/body-italic.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Jfin Code";
+  src: url("/fonts/code-regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+/* Greek and math, which Jfin Sans lacks, from Noto Sans Math. A browser
+   downloads it only for pages with a character in its unicode-range. The
+   ranges match those in tools/make-fonts.py. */
+@font-face {
+  font-family: "Jfin Math";
+  src: url("/fonts/math-regular.woff2") format("woff2");
+  unicode-range: U+0370-03FF, U+2070-209F, U+2100-214F, U+2190-22FF;
+  font-display: swap;
+}
+
+
+/* Colors and sizes */
+
+:root {
+  color-scheme: light dark;
+  --background: #f3f3ec;
+  --text: #111;
+
+  --gap: 3.25rem;          /* space between the text and the margin */
+  --margin: 24rem;         /* width of the margin notes */
+  --tap: 0.3rem;           /* extra clickable space around note numbers */
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --background: #111;
+    --text: #ddd;
+  }
+  /* Figures are drawn in black on a transparent background. */
+  img[src$=".svg"] { filter: invert(1) hue-rotate(180deg); }
+}
+
+
+/* Page */
+
+body {
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 3rem;
+  background: var(--background);
+  color: var(--text);
+  font: 1.125rem/1.5 "Jfin Sans", "Jfin Math", sans-serif;
+  overflow-wrap: break-word;
+  text-wrap: pretty;  /* avoids a last line of one word */
+}
+.date, figcaption, caption, nav, footer, .footnotes {
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+
+/* Text */
+
+a { color: inherit; }
+/* Links that are easy to recognize by their place are underlined only on
+   hover. */
+nav a, footer a, .entries a, .footnote-ref, .footnote-back {
+  text-decoration: none;
+}
+a:hover { text-decoration: underline; }
+h1, h2, h3, h4, h5, h6 {
+  margin: 1.6em 0 0.5rem;
+  line-height: 1.2;
+  break-after: avoid;  /* no heading alone at the bottom of a printed page */
+}
+h1 { margin-top: 2rem; font-size: 2rem; }
+h2 { font-size: 1.5rem; }
+h3 { font-size: 1em; }
+/* Keeps a heading close to what it introduces. Otherwise the larger margin of
+   the next element would set the distance. "article" makes this outrank the
+   margins of figures and tables, below. */
+article :is(h1, h2, h3, h4, h5, h6) + * { margin-top: 0; }
+.date { margin-bottom: 1.5rem; }
+
+/* Everything indented is indented equally. */
+ul, ol { padding-left: 1.5rem; }
+pre, blockquote, dd { margin-inline: 1.5rem 0; }
+li, dt { margin-top: 0.3rem; }
+
+/* Bullets are the font's own, at every level. The spaces set the distance to
+   the text. */
+ul { list-style-type: "•  "; }
+
+
+/* Figures and tables */
+
+img { max-width: 100%; height: auto; }
+figure { margin: 1.5rem 0; }
+caption { padding-bottom: 0.5rem; text-align: left; }
+
+/* A table that is too wide scrolls by itself, not with the page. Only block
+   elements can scroll, hence the display. */
+table {
+  display: block;
+  margin: 1.5rem 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+th, td {
+  font-weight: normal;
+  padding: 0.25rem 1.5rem 0.25rem 0;
+  text-align: left;
+  vertical-align: top;
+}
+th:last-child, td:last-child { padding-right: 0; }
+
+/* Rules above and below the table. They are on the table's parts because
+   a border on the table itself would also enclose the caption. The long
+   selector is for tables without a header, where the body comes first. */
+thead, table:not(:has(thead)) tbody { border-top: 1px solid; }
+tbody:last-child, tfoot { border-bottom: 1px solid; }
+
+/* A rule below each header cell. */
+thead th { border-bottom: 1px solid; vertical-align: bottom; }
+
+
+/* Code */
+
+code { font-family: "Jfin Code", monospace; font-size: 0.9em; }
+pre { overflow-x: auto; line-height: 1.4; }
+
+
+/* The list of entries on the home page */
+
+/* The bullet is empty, not "none", because Safari's screen reader does not
+   announce a list as a list if it is "none". */
+.entries { margin: 1.5rem 0 0; padding: 0; list-style-type: ""; }
+.entries li { margin-top: 1rem; }
+
+
+/* The footer links to the page's source on GitHub, to suggest an edit, or on
+   the home page, to an email address. */
+
+footer { margin-top: 3rem; }
+
+
+/* Notes. Pandoc puts them in a list at the end of the entry. */
+
+.footnotes { margin-top: 2rem; }
+
+/* Images in notes are as wide as the margin on every screen. They come after the
+   caption, so that the note's number and text are level with the reference. */
+.footnotes img { display: block; width: var(--margin); margin-top: 0.3rem; }
+
+/* The padding makes the small number easier to tap. The negative margin
+   cancels it, so that the text does not move. */
+.footnote-ref { margin: calc(-1 * var(--tap)); padding: var(--tap); }
+.footnote-ref sup { line-height: 0; }  /* keeps line spacing even */
+.footnote-back { margin-left: 0.25em; }
+
+
+/* Notes in the margin, on screens with room for the text, the margin, and the
+   space around them. Browsers that do not know anchor positioning keep the list
+   at the end. */
+
+@supports (anchor-name: --a) and (top: anchor(--a top)) {
+  @media screen and (min-width: 66rem) {
+    /* Pages without notes have this room too, so that nothing moves between
+       pages. */
+    body { padding-right: calc(var(--gap) + var(--margin) + 1rem); }
+    article { position: relative; }
+    .footnotes hr, .footnote-back { display: none; }
+    .footnotes > ol > li {
+      position: absolute;
+      left: calc(100% + var(--gap));
+      width: var(--margin);
+      margin-top: var(--tap);  /* undoes the padding of the reference */
+      /* Level with the reference, or below the previous note if that is
+         lower. Every note has the same anchor name. Inside a note, the name
+         means the nearest earlier note; the first note has none, and uses
+         0px. --ref is the name of the note's own reference, which
+         layouts/all.html sets. */
+      anchor-name: --note;
+      top: max(anchor(var(--ref) top), anchor(--note bottom, 0px));
+    }
+    /* Without this, a note would start lower than its reference. */
+    .footnotes > ol > li > :first-child { margin-top: 0; }
+  }
+}
+
+
+/* Print */
+
+@media print {
+  :root { color-scheme: light; --background: #fff; --text: #000; }
+  nav, footer { display: none; }
+  pre { white-space: pre-wrap; }
+}

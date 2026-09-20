@@ -1,0 +1,60 @@
+$-- The template for every page. build.lua provides:
+$--
+$--   entries    home pages only: a list of entries, each with a slug and a title
+$--   title      the heading
+$--   dates      entries only, eg, January 5, 2026, or a range if updated
+$--   draft      true on drafts, which search engines are asked to leave out
+$--   notes      the numbers of the page's notes, if any
+$--   edit-url   every page but the home pages: the GitHub edit page
+$--
+$-- Pandoc provides body, and pagetitle, the title as plain text.
+$--
+$-- The style element pairs each note with its reference, so that style.css can
+$-- place the note beside it.
+$--
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$pagetitle$</title>
+$if(draft)$
+<meta name="robots" content="noindex">
+$endif$
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+$if(notes)$
+<style>
+$for(notes)$
+#fnref$notes$ { anchor-name: --ref$notes$; } #fn$notes$ { --ref: --ref$notes$; }
+$endfor$
+</style>
+$endif$
+</head>
+<body>
+<nav><a href="/">Home</a></nav>
+<main>
+<article>
+<h1>$title$</h1>
+$if(dates)$
+<p class="date">$dates$</p>
+$endif$
+$body$
+$if(entries)$
+<ul class="entries">
+$for(entries)$
+<li><a href="/$entries.slug$/">$entries.title$</a></li>
+$endfor$
+</ul>
+$endif$
+</article>
+</main>
+<footer>
+$if(edit-url)$
+<a href="$edit-url$">Suggest an Edit</a>
+$else$
+<a href="mailto:john@jfin.net">Contact Me</a>
+$endif$
+</footer>
+</body>
+</html>
