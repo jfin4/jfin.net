@@ -36,16 +36,14 @@ mkdir -p "$staging"
 
 # make includes ----------------------------------------------------------------
 
-# # favicon
-cat > "$staging/favicon.svg" << EOF
+# favicon
+cat > "$staging/favicon.svg" <<'EOF'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <style>
-    text { fill: #000 }
-    @media (prefers-color-scheme: dark) {
-      text { fill: #fff }
-    }
+    text { font: bold 90px sans-serif; text-anchor: middle }
+    @media (prefers-color-scheme: dark) { text { fill: #fff } }
   </style>
-  <text x="20" y="80" font-size="90" font-family="sans-serif" font-weight="bold">jf</text>
+  <text x="50" y="75">jf</text>
 </svg>
 EOF
 
