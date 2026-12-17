@@ -12,10 +12,10 @@ entries_dir="$(dirname $0)/content"
 production_dir='/var/www/htdocs/jfin.net'
 font_size='20px'
 banner_text='John Inman'
-favicon_text='🐩'
+favicon_text='🌿'
 code_bg='#f0f0f0'
-font="Source Sans Pro"
-mono="JetBrains Mono"
+font="Source Sans 3"
+mono="Source Code Pro"
 
 # start fresh ------------------------------------------------------------------
 rm -rf $production_dir/*
@@ -35,12 +35,12 @@ cat > /tmp/favicon.h << EOF
 EOF
 
 # load google fonts ------------------------------------------------------------
-font_url=$(echo $font | tr ' ' '+')
-mono_url=$(echo $mono | tr ' ' '+')
+font_url=$(echo "$font" | tr ' ' '+')
+mono_url=$(echo "$mono" | tr ' ' '+')
 cat > /tmp/googlefonts.h << EOF
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=$font_url&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=$font_url:ital,wght@0,200..900;1,200..900&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=$mono_url&display=swap" rel="stylesheet">
 EOF
 
@@ -51,8 +51,8 @@ my_pandoc() {
     --include-in-header=/tmp/favicon.h\
     --include-in-header=/tmp/googlefonts.h\
     --mathjax\
-    -V mainfont='Source Sans Pro, sans-serif'\
-    -V monofont='JetBrains Mono, monospace'\
+    -V mainfont="\"$font\", sans-serif"\
+    -V monofont="\"$mono\", monospace"\
     -V fontsize=$font_size\
     -V monobackgroundcolor=$code_bg\
     "$@"
@@ -60,21 +60,29 @@ my_pandoc() {
 
 # render entries ---------------------------------------------------------------
 entries=
-for dir in $(LC_COLLATE=C ls -dr $entries_dir/*); do
-  source=$(ls $dir/*.md 2> /dev/null) 
-  [ -f "$source" ] || continue
+for dir in $entries_dir/*/; do
+  dir=${dir%/}
+  date=${dir##*/}
 
-  date=$(basename $dir)
-  mkdir -p $production_dir/$date
-  my_pandoc -o $production_dir/$date/index.html "$source"
-  
-  # only assets targetted in source move to production
-  for img in $(sed -n 's/.*!\[.*\](\([^)]*\)).*/\1/p' "$source"); do
-    cp $dir/$img $production_dir/$date/
+  # first .md file in dir
+  source=
+  for f in "$dir"/*.md; do
+    [ -f "$f" ] && { source=$f; break; }
+  done
+  [ -n "$source" ] || continue
+
+  out=$production_dir/$date
+  mkdir -p "$out"
+  my_pandoc -o "$out/index.html" "$source"
+
+  # only assets referenced in source move to production
+  sed -n 's/.*!\[.*\](\([^)]*\)).*/\1/p' "$source" |
+  while IFS= read -r img; do
+    cp "$dir/$img" "$out/"
   done
 
   title=$(sed -n '/^# /{ s/^# //p;q; }' "$source")
-  entries="$entries<tr><td>$date</td><td><a href=/$date>$title</a></td></tr>"
+  entries="$entries<tr><td>$date</td><td><a href=\"/$date\">$title</a></td></tr>"
 done
 
 # make toc ---------------------------------------------------------------------
