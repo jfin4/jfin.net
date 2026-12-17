@@ -1,93 +1,157 @@
-#!/bin/ksh
+#!/bin/sh
 
 # Microscopic static site generator built around Pandoc. Provides a TOC
-# landing page and an arbitrary number of entry pages. Makes assumptions
+# home page and an arbitrary number of content pages. Makes assumptions
 # about dir structure and markdown files formatting:
-#   1. Entry dir names determine TOC sorting and URL slug
-#   2. Markdown file names (one per entry) determine html title tags
-#   3. First level 1 header in markdown files determines TOC entry name
+#   1. content dir names determine URL slug; each holds an index.md
+#   2. YAML date in index.md determines TOC sorting; undated pages (like
+#      about) go first
+#   3. YAML title in index.md determines TOC entry name and html title tag
+#   4. only images referenced in index.md are published
+# The site is built in a staging dir and swapped in only if the whole build
+# succeeds, so a failed build leaves the live site untouched.
+
+set -e
 
 # define variables -------------------------------------------------------------
-entries_dir="$(dirname $0)/content"
-production_dir='/var/www/htdocs/jfin.net'
+case $(uname) in
+  OpenBSD) production_dir='/var/www/htdocs/jfin.net' ;;
+  *)       production_dir='/tmp/jfin.net' ;;
+esac
 font_size='20px'
-banner_text='John Inman'
-favicon_text='🌿'
+site_name='jfin.net'
+repo_url='https://github.com/jfin4/jfin.net'
+favicon_text='jf'
 code_bg='#f0f0f0'
+code_bg_dark='#2b2b2b'
 font="Source Sans 3"
 mono="Source Code Pro"
 
 # start fresh ------------------------------------------------------------------
-rm -rf $production_dir/*
+staging=$production_dir.new
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp" "$staging"' EXIT
+trap 'exit 1' HUP INT TERM
+rm -rf "$staging"
+mkdir -p "$staging"
 
-# make favicon -----------------------------------------------------------------
-# write file
-cat > "$production_dir/favicon.svg" << EOF
+# make includes ----------------------------------------------------------------
+
+# favicon
+cat > "$staging/favicon.svg" << EOF
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <text y=".9em" font-size="90">$favicon_text</text>
 </svg>
 EOF
 
-# reference file
-cat > /tmp/favicon.h << EOF
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="apple-touch-icon" href="/favicon.svg">
-EOF
-
-# load google fonts ------------------------------------------------------------
+# head: favicon and google fonts
 font_url=$(echo "$font" | tr ' ' '+')
 mono_url=$(echo "$mono" | tr ' ' '+')
-cat > /tmp/googlefonts.h << EOF
+cat > "$tmp/head.h" << EOF
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=$font_url:ital,wght@0,200..900;1,200..900&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=$mono_url&display=swap" rel="stylesheet">
 EOF
 
+# site header
+cat > "$tmp/siteheader.h" << EOF
+<nav><a href="/">$site_name</a></nav>
+EOF
+
+# template that prints a document's toc row
+cat > "$tmp/toc.tpl" << 'EOF'
+<tr><td style="white-space: nowrap">$date$</td><td><a href="/$slug$">$title$</a></td></tr>
+EOF
+
+# filter that prints the local images a document references, one per line;
+# skips urls (https:, data:, ...) and site-absolute paths
+cat > "$tmp/images.lua" << 'EOF'
+function Image(img)
+  if not img.src:match('^%a[%w+.-]*:') and not img.src:match('^/') then
+    io.write(img.src, '\n')
+  end
+end
+EOF
+
 # configure pandoc -------------------------------------------------------------
 my_pandoc() {
   pandoc\
     --standalone\
-    --include-in-header=/tmp/favicon.h\
-    --include-in-header=/tmp/googlefonts.h\
-    --mathjax\
+    --include-in-header="$tmp/head.h"\
+    --include-before-body="$tmp/siteheader.h"\
+    --math-method=mathjax\
     -V mainfont="\"$font\", sans-serif"\
     -V monofont="\"$mono\", monospace"\
     -V fontsize=$font_size\
     -V monobackgroundcolor=$code_bg\
+    -V monobackgroundcolordark=$code_bg_dark\
     "$@"
 }
 
-# render entries ---------------------------------------------------------------
-entries=
-for dir in $entries_dir/*/; do
+# process content --------------------------------------------------------------
+
+# exists even with no content, so sort below always has a file
+: > "$tmp/toc-row"
+
+for dir in "$(dirname "$0")/content"/*/; do
   dir=${dir%/}
-  date=${dir##*/}
+  slug=${dir##*/}
+  source=$dir/index.md
 
-  # first .md file in dir
-  source=
-  for f in "$dir"/*.md; do
-    [ -f "$f" ] && { source=$f; break; }
-  done
-  [ -n "$source" ] || continue
+  # skip drafts
+  [ -f "$source" ] || continue
 
-  out=$production_dir/$date
+  # define out path
+  out=$staging/$slug
   mkdir -p "$out"
-  my_pandoc -o "$out/index.html" "$source"
 
-  # only assets referenced in source move to production
-  sed -n 's/.*!\[.*\](\([^)]*\)).*/\1/p' "$source" |
+  # footer, per page since the link points at this page's source;
+  # about gets none
+  if [ "$slug" != about ]; then
+    printf '<p><a href="%s">Suggest an edit</a></p>\n' \
+      "$repo_url/edit/main/content/$slug/index.md" > "$tmp/sitefooter.h"
+  else
+    : > "$tmp/sitefooter.h"
+  fi
+
+  # convert content
+  my_pandoc --include-after-body="$tmp/sitefooter.h" -o "$out/index.html" "$source"
+
+  # copy images, only those referenced in source, keeping subdirs;
+  # paths that climb out of the content dir are skipped
+  pandoc --lua-filter="$tmp/images.lua" -t plain -o /dev/null "$source" |
   while IFS= read -r img; do
-    cp "$dir/$img" "$out/"
+    case $img in ../*|*/../*) continue ;; esac
+    mkdir -p "$out/$(dirname "$img")"
+    cp "$dir/$img" "$out/$img"
   done
 
-  title=$(sed -n '/^# /{ s/^# //p;q; }' "$source")
-  entries="$entries<tr><td>$date</td><td><a href=\"/$date\">$title</a></td></tr>"
+  # make toc row
+  pandoc --template="$tmp/toc.tpl" -V slug="$slug" --wrap=none -t html "$source" \
+    >> "$tmp/toc-row"
 done
 
 # make toc ---------------------------------------------------------------------
-cat > '/tmp/John Inman.html' << EOF
-<h1>$banner_text</h1>
-<table>$entries</table>
-EOF
-my_pandoc -f html -o $production_dir/index.html '/tmp/John Inman.html'
+# rows start alike, so they sort by date: undated first, then newest first;
+# sed drops notes like ", updated YYYY-MM-DD" from the date cell
+{
+  echo '<table>'
+  echo '<tbody style="border: none; vertical-align: top">'
+  LC_ALL=C sort -r "$tmp/toc-row" | sed 's/\(nowrap">[^,<]*\)[^<]*/\1/'
+  echo '</tbody>'
+  echo '</table>'
+} > "$tmp/toc.html"
+my_pandoc -f html -M pagetitle="$site_name" -o "$staging/index.html" "$tmp/toc.html"
+
+# publish ----------------------------------------------------------------------
+# swap staging in for the live site; the gap between the two renames is
+# instant, unlike rebuilding in place
+rm -rf "$production_dir.old"
+if [ -d "$production_dir" ]; then
+  mv "$production_dir" "$production_dir.old"
+fi
+mv "$staging" "$production_dir"
+rm -rf "$production_dir.old"

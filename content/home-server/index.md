@@ -1,8 +1,7 @@
-# A Home Server in the Country: OpenBSD, Fixed Wireless, and Cloudflared
-
-[John Inman](/)
-
-2026-09-20
+---
+title: "A Home Server in the Country: OpenBSD, Fixed Wireless, and Cloudflared"
+date: 2026-09-20
+---
 
 ## Introduction
 
@@ -126,5 +125,3 @@ patched to build on OpenBSD.
 ## Conclusion
 
 If you are reading this, it is working 😉.
-
-[Edit this page on GitHub](https://github.com/jfin4/jfin.net/edit/main/content/2026-09-20/home-server.md)
