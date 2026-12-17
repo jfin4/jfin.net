@@ -38,11 +38,14 @@ mkdir -p "$staging"
 
 # # favicon
 cat > "$staging/favicon.svg" << EOF
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"> 
-  <rect width="100" height="100" rx="20" fill="white"/>
-  <text x="20" y="80" font-size="90" font-family="sans-serif" font-weight="bold">
-    jf
-  </text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <style>
+    text { fill: #000 }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #fff }
+    }
+  </style>
+  <text x="20" y="80" font-size="90" font-family="sans-serif" font-weight="bold">jf</text>
 </svg>
 EOF
 
