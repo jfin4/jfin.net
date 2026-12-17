@@ -15,13 +15,12 @@ set -e
 
 # define variables -------------------------------------------------------------
 case $(uname) in
-  OpenBSD) production_dir='/var/www/htdocs/jfin.net' ;;
+  OpenBSD) production_dir='/var/www/htdocs/jfin/jfin.net' ;;
   *)       production_dir='/tmp/jfin.net' ;;
 esac
 font_size='20px'
 site_name='jfin.net'
 repo_url='https://github.com/jfin4/jfin.net'
-favicon_text='jf'
 code_bg='#f0f0f0'
 code_bg_dark='#2b2b2b'
 font="Source Sans 3"
@@ -37,10 +36,13 @@ mkdir -p "$staging"
 
 # make includes ----------------------------------------------------------------
 
-# favicon
+# # favicon
 cat > "$staging/favicon.svg" << EOF
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <text y=".9em" font-size="90">$favicon_text</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"> 
+  <rect width="100" height="100" rx="20" fill="white"/>
+  <text x="20" y="80" font-size="90" font-family="sans-serif" font-weight="bold">
+    jf
+  </text>
 </svg>
 EOF
 
@@ -77,12 +79,13 @@ end
 EOF
 
 # configure pandoc -------------------------------------------------------------
+    # --math-method=mathjax\
 my_pandoc() {
   pandoc\
     --standalone\
     --include-in-header="$tmp/head.h"\
     --include-before-body="$tmp/siteheader.h"\
-    --math-method=mathjax\
+    --mathjax\
     -V mainfont="\"$font\", sans-serif"\
     -V monofont="\"$mono\", monospace"\
     -V fontsize=$font_size\
