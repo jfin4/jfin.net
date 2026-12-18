@@ -14,13 +14,18 @@
 #
 # The script also models a few rules, applied everywhere rather than case by
 # case so they can be checked by reading; comments mark any exception:
-#   - read top down: main first, each function followed by the ones it calls
+#   - read top down: main first, each function followed by the ones it calls;
+#     run_pandoc, shared by both kinds of page, follows them both
 #   - pandoc reads markdown and yaml, through its templates and lua filters;
 #     shell tools handle files, processes and text the script itself made.
 #     A second parser for the same format could disagree with pandoc
 #   - functions print; the caller picks the destination. Only file writers
 #     (pandoc -o, cp) write, and they take the path as an argument
-#   - data lives in variables; tmp holds only what pandoc must read from disk
+#   - data lives in variables; tmp holds only what pandoc must read from disk.
+#     Globals are the settings and what main builds once for every page;
+#     anything that varies per call is an argument
+#   - printf for anything held in a variable, echo only for fixed text: some
+#     shells' echo treats backslashes or a leading - as options
 #   - functions that set variables use ( ), not { }, since sh has no `local`
 #   - comments give reasons and arguments, not a retelling of the code
 
@@ -28,7 +33,7 @@
 #   - `a | b` reports only b, and `cmd "$(a)"` drops a's status entirely.
 #     So anything that can fail is first captured on its own, `x=$(a)`,
 #     which keeps its status, and only then piped or passed on. Commands
-#     that can't plausibly fail (printf, sort, sed, tr) can go anywhere
+#     that can't plausibly fail (printf, sort, tr) can go anywhere
 #   - functions called as conditions (`if f`, `f || g`) run without it
 #   - bash outside POSIX mode drops it inside $( ), so run this with sh
 # pipefail is avoided: it also fails pipelines that stop reading early on
@@ -54,11 +59,11 @@ mono_bg_dark='#2b2b2b'
 main() {
   # build in a staging dir next to the live site; tmp holds the files pandoc
   # must read from disk. both are removed on exit, and signals exit so that
-  # still happens. these variables are the script's only globals
+  # still happens
   live=$(get_live_dir)
   staging=$live.new
   tmp=$(mktemp -d)
-  site_index_row_template=$tmp/site_index_row.tpl
+  site_index_entry_template=$tmp/site_index_entry.tpl
   images_filter=$tmp/images.lua
   trap 'rm -rf "$tmp" "$staging"' EXIT
   trap 'exit 1' HUP INT TERM
@@ -67,21 +72,22 @@ main() {
 
   # write the files every page shares
   make_favicon > "$staging/favicon.svg"
-  make_site_index_row_template > "$site_index_row_template"
+  make_site_index_entry_template > "$site_index_entry_template"
   make_images_filter > "$images_filter"
 
   # build the html every page shares, once rather than per page
   head_tags=$(make_head_tags)
   nav=$(make_nav)
 
-  # build the content pages, keeping each one's site index row; rows are
+  # build the content pages, keeping each one's site index entry; entries are
   # captured before use, since a pipeline would hide a failed build
-  site_index_rows=$(build_pages "$staging")
+  site_index_entries=$(build_pages "$staging")
 
-  # build the home page, the site index, from its rows
-  printf '%s\n' "$site_index_rows" |
-    sort_site_index_rows |
-    trim_site_index_dates |
+  # build the home page, the site index, from the entries. their fields are
+  # in sort order, so a plain reverse sort puts undated pages first, then the
+  # rest newest first
+  printf '%s\n' "$site_index_entries" |
+    LC_ALL=C sort -r |
     make_site_index_table |
     render_site_index "$staging/index.html"
 
@@ -113,11 +119,12 @@ make_favicon() {
 	EOF
 }
 
-# prints the pandoc template that renders a page as its site index row
-make_site_index_row_template() {
-  cat <<- 'EOF'
-	<tr><td style="white-space: nowrap">$date$</td><td><a href="/$slug$">$title$</a></td></tr>
-	EOF
+# prints the pandoc template that renders a page as its site index entry: tab
+# separated fields, in the order they sort by. the first is 1 for undated
+# pages. title is rendered as html, so markdown and escaping are pandoc's job
+make_site_index_entry_template() {
+  printf '%s\t%s\t%s\t%s\n' \
+    '$if(date)$0$else$1$endif$' '$date$' '$slug$' '$title$'
 }
 
 # prints the pandoc filter that lists the local images a page references, one
@@ -132,10 +139,42 @@ make_images_filter() {
 	EOF
 }
 
+# prints the tags for the head: favicon and google fonts. the font urls are
+# built first, so a failure would stop the build (see set -e)
+make_head_tags() (
+  main_font_url=$(make_font_url "$main_font" \
+    ':ital,wght@0,200..900;1,200..900')
+  mono_font_url=$(make_font_url "$mono_font")
+  cat <<- EOF
+	<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+	<link rel="apple-touch-icon" href="/favicon.svg">
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link href="$main_font_url" rel="stylesheet">
+	<link href="$mono_font_url" rel="stylesheet">
+	EOF
+)
+
+# prints the google fonts stylesheet url for a font family. google wants
+# spaces in the family name as +
+#   $1  font family name, e.g. "Source Sans 3"
+#   $2  optional styles to load, e.g. ":ital,wght@0,200..900"; default is
+#       regular only
+make_font_url() (
+  family=$(printf '%s\n' "$1" | tr ' ' '+')
+  printf 'https://fonts.googleapis.com/css2?family=%s%s&display=swap\n' \
+    "$family" "$2"
+)
+
+# prints the site header: a nav link home
+make_nav() {
+  printf '<nav><a href="/">%s</a></nav>\n' "$site_name"
+}
+
 # build content pages ----------------------------------------------------------
 
 # builds every page that isn't a draft (a dir without index.md) and prints
-# their site index rows
+# their site index entries
 #   $1  site dir
 build_pages() (
   for dir in "$content_dir"/*/; do
@@ -145,7 +184,7 @@ build_pages() (
   done
 )
 
-# builds one page into the site, under its slug, and prints its site index row
+# builds one page into the site under its slug; prints its site index entry
 #   $1  page's content dir
 #   $2  site dir
 build_page() (
@@ -154,7 +193,7 @@ build_page() (
   mkdir -p "$out"
   render_page "$1/index.md" "$out/index.html" "$slug"
   copy_images "$1" "$out"
-  make_site_index_row "$slug" "$1/index.md"
+  make_site_index_entry "$slug" "$1/index.md"
 )
 
 # renders a page's markdown source to html, with its footer
@@ -203,36 +242,36 @@ copy_file() {
   cp "$1" "$2"
 }
 
-# prints a page's site index row
+# prints a page's site index entry
 #   $1  page slug
 #   $2  markdown source
-make_site_index_row() {
-  pandoc --template="$site_index_row_template" -V slug="$1" --wrap=none \
+make_site_index_entry() {
+  pandoc --template="$site_index_entry_template" -V slug="$1" --wrap=none \
     -t html "$2"
 }
 
 # build site index -------------------------------------------------------------
 
-# sorts site index rows: undated first, then newest first. every row starts
-# with the same markup and then its date, so a plain reverse sort orders them
-# by date
-sort_site_index_rows() {
-  LC_ALL=C sort -r
-}
-
-# drops notes like ", updated YYYY-MM-DD" from site index rows' date cells;
-# they only matter for sorting
-trim_site_index_dates() {
-  sed 's/\(nowrap">[^,<]*\)[^<]*/\1/'
-}
-
-# wraps site index rows in a table
+# formats the sorted entries on stdin as the site index's html table. the
+# date cell drops notes like ", updated YYYY-MM-DD", which only matter for
+# sorting. awk, not read, splits the fields: read merges adjacent tabs,
+# losing an undated page's empty date. NF skips the blank line an empty site
+# gives
 make_site_index_table() {
-  echo '<table>'
-  echo '<tbody style="border: none; vertical-align: top">'
-  cat
-  echo '</tbody>'
-  echo '</table>'
+  awk -F '\t' '
+    BEGIN {
+      print "<table>"
+      print "<tbody style=\"border: none; vertical-align: top\">"
+    }
+    NF {
+      sub(/,.*/, "", $2)
+      printf "<tr><td style=\"white-space: nowrap\">%s</td>", $2
+      printf "<td><a href=\"/%s\">%s</a></td></tr>\n", $3, $4
+    }
+    END {
+      print "</tbody>"
+      print "</table>"
+    }'
 }
 
 # renders the site index table on stdin to the home page
@@ -263,43 +302,6 @@ run_pandoc() {
     -V monobackgroundcolor="$mono_bg" \
     -V monobackgroundcolordark="$mono_bg_dark" \
     "$@"
-}
-
-# prints the tags for the head: favicon and google fonts. the font urls are
-# built first, so a failure would stop the build (see set -e)
-make_head_tags() (
-  main_font_url=$(make_font_url "$main_font" ':ital,wght@0,200..900;1,200..900')
-  mono_font_url=$(make_font_url "$mono_font")
-  cat <<- EOF
-	<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-	<link rel="apple-touch-icon" href="/favicon.svg">
-	<link rel="preconnect" href="https://fonts.googleapis.com">
-	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-	<link href="$main_font_url" rel="stylesheet">
-	<link href="$mono_font_url" rel="stylesheet">
-	EOF
-)
-
-# prints the google fonts stylesheet url for a font family. google wants
-# spaces in the family name as +
-#   $1  font family name, e.g. "Source Sans 3"
-#   $2  optional styles to load, e.g. ":ital,wght@0,200..900"; default is
-#       regular only
-#
-# printf, not echo, for anything held in a variable: depending on the shell,
-# echo treats backslashes or a leading - as options. echo is fine for fixed
-# text, as in make_site_index_table
-make_font_url() (
-  family=$(printf '%s\n' "$1" | tr ' ' '+')
-  printf 'https://fonts.googleapis.com/css2?family=%s%s&display=swap\n' \
-    "$family" "$2"
-)
-
-# prints the site header: a nav link home
-make_nav() {
-  cat <<- EOF
-	<nav><a href="/">$site_name</a></nav>
-	EOF
 }
 
 # publish ----------------------------------------------------------------------
