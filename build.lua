@@ -1,290 +1,315 @@
--- port of build.sh to pandoc's built-in lua, for comparison. run with
---   pandoc lua build.lua
--- same site, same assumptions, same structure: main first, then each
--- function followed by the ones it calls. differences from the shell version
--- are noted where they happen.
+-- Builds jfin.net into staging/. See spec.md for the rules it follows.
 --
--- what changes overall:
---   - one process. pandoc parses each page once, in memory; the shell
---     version starts pandoc three times per page
---   - no tmp dir. the row template and image filter were files only because
---     pandoc had to read them from disk; here they're ordinary code
---   - errors stop the build everywhere: error() unwinds through every
---     caller, so the set -e rules have no counterpart
---   - pages are data, not text. rows are sorted on a date field instead of
---     on the html they render to
+--   pandoc-lua build.lua           builds the site from content/
+--   pandoc-lua build.lua drafts    builds a preview from another dir instead
+--
+-- The program reads from top to bottom: main() comes first, then the functions
+-- it calls, roughly in the order they are called. Any error stops the build
+-- with a message.
 
 local path = pandoc.path
 local system = pandoc.system
 
--- settings --------------------------------------------------------------------
+local PANDOC_USED = "3.15"  -- the version this script was written for
+local EDIT_URL = "https://github.com/jfin4/jfin.net/edit/main/content/"
+local MAX_NOTES = 50        -- the number of note pairs in style.css
 
--- site
-local site_name = 'jfin.net'
-local repo_url = 'https://github.com/jfin4/jfin.net'
-local content_dir = path.join { path.directory(arg[0]), 'content' }
+local CONTENT = arg[1] or "content"
+local RESOURCES = "resources"
+local STAGING = "staging"
+local TEMPLATE = "template.html"  -- the only resource that is not published
 
--- style
-local main_font = 'Source Sans 3'
-local mono_font = 'Source Code Pro'
-local font_size = '20px'
-local mono_bg = '#f0f0f0'
-local mono_bg_dark = '#2b2b2b'
 
--- lua needs functions defined before the code that runs them, but not before
--- the functions that mention them, so declaring main's helpers up front lets
--- the file still read top down
-local get_live_dir, make_favicon, make_head_tags, make_nav, build_pages,
-  make_site_index, render_site_index, publish, remove_if_present
-
--- main ------------------------------------------------------------------------
-
-local function main()
-  local live = get_live_dir()
-  local staging = live .. '.new'
-  remove_if_present(staging)
-  system.make_directory(staging, true)
-
-  -- lua can't trap signals, so an interrupted build leaves staging behind;
-  -- the line above clears it on the next run. other failures are caught here
-  -- so staging is removed before the error is reported
-  local ok, err = pcall(function()
-    system.write_file(path.join { staging, 'favicon.svg' }, make_favicon())
-
-    -- a writer template is compiled once and shared, like the head and nav
-    local shared = {
-      template = pandoc.template.compile(pandoc.template.default('html')),
-      html_math_method = 'mathjax',
-      variables = {
-        -- the command line sets this itself; the lua writer doesn't
-        ['pandoc-version'] = tostring(PANDOC_VERSION),
-        ['header-includes'] = make_head_tags(),
-        ['include-before'] = make_nav(),
-        mainfont = ('"%s", sans-serif'):format(main_font),
-        monofont = ('"%s", monospace'):format(mono_font),
-        fontsize = font_size,
-        monobackgroundcolor = mono_bg,
-        monobackgroundcolordark = mono_bg_dark,
-      },
-    }
-
-    local pages = build_pages(staging, shared)
-    render_site_index(make_site_index(pages), shared,
-                      path.join { staging, 'index.html' })
-  end)
-  if not ok then
-    remove_if_present(staging)
-    error(err, 0)
+-- Builds the whole site. Returns nothing.
+function main()
+  warn_about_version()
+  empty_staging()
+  local template = get_template()
+  local entries = get_entries()
+  sort_entries(entries)
+  for _, entry in ipairs(entries) do
+    write_entry(entry, template)
+    copy_linked_files(entry)
   end
-
-  publish(staging, live)
+  write_index(entries, template)
+  copy_resources(RESOURCES, STAGING)
+  print_summary(entries)
 end
 
--- set up ----------------------------------------------------------------------
 
--- returns where the live site goes: the web root on the server, a scratch dir
--- anywhere else for previewing
-function get_live_dir()
-  if system.os == 'openbsd' then
-    return '/var/www/htdocs/jfin/jfin.net'
+-- Prints a warning if this is not the pandoc the script was written for, since
+-- pandoc's HTML can change between versions. Returns nothing.
+function warn_about_version()
+  local version = tostring(PANDOC_VERSION)
+  if version ~= PANDOC_USED then
+    print("warning: expected pandoc " .. PANDOC_USED .. ", found " .. version
+      .. ". Check the site, then update PANDOC_USED.")
   end
-  return '/tmp/jfin.net'
 end
 
-function make_favicon()
-  return [[
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <style>
-    text { font: bold 90px sans-serif; text-anchor: middle }
-    @media (prefers-color-scheme: dark) { text { fill: #fff } }
-  </style>
-  <text x="50" y="75">jf</text>
-</svg>
-]]
+
+-- Deletes the previous build and makes a new, empty staging dir. Returns
+-- nothing.
+function empty_staging()
+  if path.exists(STAGING) then
+    system.remove_directory(STAGING, true)
+  end
+  system.make_directory(STAGING)
 end
 
--- returns the tags for the head: favicon and google fonts
-local make_font_url
-function make_head_tags()
-  return table.concat({
-    '<link rel="icon" type="image/svg+xml" href="/favicon.svg">',
-    '<link rel="apple-touch-icon" href="/favicon.svg">',
-    '<link rel="preconnect" href="https://fonts.googleapis.com">',
-    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
-    ('<link href="%s" rel="stylesheet">'):format(
-      make_font_url(main_font, ':ital,wght@0,200..900;1,200..900')),
-    ('<link href="%s" rel="stylesheet">'):format(make_font_url(mono_font)),
-  }, '\n')
+
+-- Returns the page template, compiled.
+function get_template()
+  return pandoc.template.compile(
+    system.read_file(path.join{RESOURCES, TEMPLATE}))
 end
 
--- returns the google fonts stylesheet url for a font family; google wants
--- spaces in the family name as +. styles default to regular only
-function make_font_url(family, styles)
-  return ('https://fonts.googleapis.com/css2?family=%s%s&display=swap')
-    :format(family:gsub(' ', '+'), styles or '')
-end
 
--- returns the site header: a nav link home
-function make_nav()
-  return ('<nav><a href="/">%s</a></nav>'):format(site_name)
-end
-
--- build content pages ---------------------------------------------------------
-
-local build_page, is_file
-
--- builds every page that isn't a draft (a dir without index.md) and returns
--- them as a list of {slug, title, date}. list_directory has no set order, so
--- it's sorted to match the shell glob
-function build_pages(site_dir, shared)
-  local names = system.list_directory(content_dir)
-  table.sort(names)
-  local pages = {}
-  for _, slug in ipairs(names) do
-    local dir = path.join { content_dir, slug }
-    if is_file(path.join { dir, 'index.md' }) then
-      table.insert(pages, build_page(dir, slug, site_dir, shared))
+-- Returns a list of all entries, in no particular order. Dirs without an
+-- index.md are skipped.
+function get_entries()
+  local entries = {}
+  for _, slug in ipairs(system.list_directory(CONTENT)) do
+    if path.exists(path.join{CONTENT, slug, "index.md"}, "file") then
+      table.insert(entries, read_entry(slug))
     end
   end
-  return pages
+  return entries
 end
 
-local render_page, copy_images, inline_html
 
--- builds one page into the site, under its slug, and returns what the site
--- index needs from it. the markdown is parsed once and that one document
--- serves the page, the image list and the index entry
-function build_page(dir, slug, site_dir, shared)
-  local out = path.join { site_dir, slug }
-  system.make_directory(out, true)
-  local doc = pandoc.read(system.read_file(path.join { dir, 'index.md' }),
-                          'markdown')
-  render_page(doc, slug, shared, path.join { out, 'index.html' })
-  copy_images(doc, dir, out)
-  return {
+-- Reads and checks one entry.
+--   slug: the name of the entry dir
+-- Returns a table:
+--   slug     the same slug
+--   doc      the pandoc document
+--   title    the title as plain text
+--   date     YYYY-MM-DD, or nil if the entry is pinned
+--   updated  YYYY-MM-DD, or nil
+--   files    paths of the files it links to, relative to the entry dir
+function read_entry(slug)
+  local text = system.read_file(path.join{CONTENT, slug, "index.md"})
+  local ok, doc = pcall(pandoc.read, text, "markdown")
+  if not ok then stop(slug, tostring(doc)) end
+
+  local entry = {
     slug = slug,
-    title = inline_html(doc.meta.title),
-    date = doc.meta.date and pandoc.utils.stringify(doc.meta.date) or '',
+    doc = doc,
+    title = pandoc.utils.stringify(doc.meta.title or ""),
+    date = get_date(slug, doc, "date"),
+    updated = get_date(slug, doc, "updated"),
+    files = get_linked_files(slug, doc),
   }
+
+  if entry.title == "" then stop(slug, "title is missing") end
+  if entry.updated and not entry.date then
+    stop(slug, "updated needs a date as well")
+  end
+  if path.exists(path.join{RESOURCES, slug}) or slug == "index.html" then
+    stop(slug, "the site has a file or dir with the same name")
+  end
+  check_note_count(slug, doc)
+  return entry
 end
 
-local make_footer, with_variables
 
--- renders a page to html, with its footer
-function render_page(doc, slug, shared, output)
-  local opts = with_variables(shared, { ['include-after'] = make_footer(slug) })
-  system.write_file(output, pandoc.write(doc, 'html', opts))
+-- Prints an error about an entry and ends the program. Does not return.
+--   slug: the entry's slug
+--   problem: what is wrong
+function stop(slug, problem)
+  io.stderr:write("error: ", CONTENT, "/", slug, ": ", problem, "\n")
+  os.exit(1)
 end
 
--- returns a page's footer, which links to the page's source for edits; about
--- gets an empty one
-function make_footer(slug)
-  if slug == 'about' then return '' end
-  return ('<p><a href="%s/edit/main/content/%s/index.md">Suggest an edit</a></p>')
-    :format(repo_url, slug)
+
+-- Returns a date from an entry's metadata as YYYY-MM-DD, or nil if there is
+-- none. Stops the build if it is not a real date in that format.
+--   slug: the entry's slug
+--   doc: the pandoc document
+--   field: "date" or "updated"
+function get_date(slug, doc, field)
+  if not doc.meta[field] then return nil end
+  local date = pandoc.utils.stringify(doc.meta[field])
+  local year, month, day = date:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+  -- os.time turns impossible dates into later ones, eg, February 30 into
+  -- March 2, so a real date is one that comes back unchanged.
+  if not year or date ~= os.date("%Y-%m-%d",
+      os.time{year = year, month = month, day = day, hour = 12}) then
+    stop(slug, field .. " is not a YYYY-MM-DD date: " .. date)
+  end
+  return date
 end
 
--- returns a copy of writer options with extra variables. tables are shared by
--- reference in lua, so adding to shared directly would leak one page's footer
--- into the next
-function with_variables(shared, extra)
-  local opts, vars = {}, {}
-  for k, v in pairs(shared) do opts[k] = v end
-  for k, v in pairs(shared.variables) do vars[k] = v end
-  for k, v in pairs(extra) do vars[k] = v end
-  opts.variables = vars
-  return opts
-end
 
--- copies the local images a page references, keeping subdirs. skips urls
--- (https:, data:, ...), site-absolute paths and paths that climb out of the
--- content dir. this was the lua filter; it's now a walk over the parsed page
-function copy_images(doc, dir, out)
-  doc:walk {
-    Image = function(img)
-      local src = img.src
-      if src:match('^%a[%w+.-]*:') or src:match('^/')
-        or src:match('^%.%./') or src:match('/%.%./') then
-        return
-      end
-      local dest = path.join { out, src }
-      system.make_directory(path.directory(dest), true)
-      system.copy(path.join { dir, src }, dest)
-    end,
+-- Checks every link and image in an entry. Returns a list of the files in the
+-- entry dir that they point to.
+--   slug: the entry's slug
+--   doc: the pandoc document
+function get_linked_files(slug, doc)
+  local files = {}
+  local function check(target)
+    local file = get_linked_file(slug, target)
+    if file then table.insert(files, file) end
+  end
+  doc:walk{
+    Link = function(link) check(link.target) end,
+    Image = function(image) check(image.src) end,
   }
+  return files
 end
 
--- returns a metadata value (title, date) rendered as inline html; pandoc
--- handles the markdown and the escaping. this was the row template's job
-function inline_html(value)
-  if not value then return '' end
-  local html = pandoc.write(pandoc.Pandoc { pandoc.Plain(value) }, 'html')
-  return (html:gsub('\n$', ''))
+
+-- Returns the file that a link target points to, relative to the entry dir, or
+-- nil if the target is not a file in the entry dir. Stops the build if the
+-- target is relative but does not exist.
+--   slug: the entry's slug
+--   target: the link target, eg, "img.svg"
+function get_linked_file(slug, target)
+  local is_external = target:match("^%a[%w+.-]*:")  -- eg, https: or mailto:
+  if is_external or target:match("^[/#]") then return nil end
+
+  local file = target:gsub("[?#].*$", "")
+  file = file:gsub("%%(%x%x)", function(hex)        -- eg, %20 is a space
+    return string.char(tonumber(hex, 16))
+  end)
+
+  -- Links to other entries must end in a slash, eg, ../about/. That is the
+  -- page's real address; without the slash, the web server has to redirect.
+  -- A preview may link to published entries.
+  local other_slug = file:match("^%.%./([^/]+)/$")
+  if other_slug then
+    if path.exists(path.join{CONTENT, other_slug, "index.md"})
+        or path.exists(path.join{"content", other_slug, "index.md"}) then
+      return nil
+    end
+    stop(slug, "links to an entry that does not exist: " .. target)
+  end
+
+  if file:match("%.%.") then
+    stop(slug, "link is not a file in the entry dir or ../entry/ (with slash): "
+      .. target)
+  end
+  if not path.exists(path.join{CONTENT, slug, file}, "file") then
+    stop(slug, "links to a file that does not exist: " .. target)
+  end
+  return file
 end
 
-function is_file(p)
-  local f = io.open(p)
-  if f then f:close() end
-  return f ~= nil
+
+-- Stops the build if an entry has more notes than style.css can place in the
+-- margin. Returns nothing.
+--   slug: the entry's slug
+--   doc: the pandoc document
+function check_note_count(slug, doc)
+  local count = 0
+  doc:walk{Note = function() count = count + 1 end}
+  if count > MAX_NOTES then
+    stop(slug, count .. " notes, but style.css has pairs for " .. MAX_NOTES
+      .. ". Add pairs there and raise MAX_NOTES.")
+  end
 end
 
--- build site index ------------------------------------------------------------
 
--- returns the site index table: undated pages first, then newest first. the
--- shell version reverse-sorted the rendered html and then trimmed notes like
--- ", updated YYYY-MM-DD" back out; here the sort uses the date and the cell
--- shows only its first part
-function make_site_index(pages)
-  table.sort(pages, function(a, b)
-    if a.date == b.date then return a.slug > b.slug end
-    if a.date == '' or b.date == '' then return a.date == '' end
+-- Sorts entries in place: pinned ones first, then newest to oldest. Pinned
+-- entries, and entries with the same date, are sorted by title. Returns
+-- nothing.
+--   entries: the list of entries
+function sort_entries(entries)
+  table.sort(entries, function(a, b)
+    if a.date == b.date then return a.title:lower() < b.title:lower() end
+    if not a.date then return true end
+    if not b.date then return false end
     return a.date > b.date
   end)
+end
+
+
+-- Writes an entry's page. Returns nothing.
+--   entry: the entry
+--   template: the compiled template
+function write_entry(entry, template)
+  local page = pandoc.Pandoc(entry.doc.blocks, {
+    pagetitle = entry.title,
+    title = entry.doc.meta.title,
+    date = entry.date,
+    updated = entry.updated,
+    ["edit-url"] = entry.date and EDIT_URL .. entry.slug .. "/index.md",
+  })
+  write_page(page, path.join{STAGING, entry.slug}, template)
+end
+
+
+-- Writes a document as index.html in a dir. Returns nothing.
+--   page: a pandoc document whose metadata fills in the template
+--   dir: the dir to write to, made if needed
+--   template: the compiled template
+function write_page(page, dir, template)
+  local html = pandoc.write(page, "html", {
+    template = template,
+    highlight_method = "none",
+    wrap_text = "none",
+  })
+  system.make_directory(dir, true)
+  system.write_file(path.join{dir, "index.html"}, html)
+end
+
+
+-- Copies the files that an entry links to into its dir on the site. Returns
+-- nothing.
+--   entry: the entry
+function copy_linked_files(entry)
+  for _, file in ipairs(entry.files) do
+    local copy = path.join{STAGING, entry.slug, file}
+    system.make_directory(path.directory(copy), true)
+    system.copy(path.join{CONTENT, entry.slug, file}, copy)
+  end
+end
+
+
+-- Writes the site root, which lists all entries. Returns nothing.
+--   entries: the sorted list of entries
+--   template: the compiled template
+function write_index(entries, template)
   local rows = {}
-  for _, page in ipairs(pages) do
-    table.insert(rows, ('<tr><td style="white-space: nowrap">%s</td>'
-      .. '<td><a href="/%s">%s</a></td></tr>'):format(
-        page.date:match('^[^,]*'), page.slug, page.title))
+  for _, entry in ipairs(entries) do
+    table.insert(rows, {
+      slug = entry.slug,
+      title = entry.doc.meta.title,
+      date = entry.date,
+    })
   end
-  return table.concat({
-    '<table>',
-    '<tbody style="border: none; vertical-align: top">',
-    table.concat(rows, '\n'),
-    '</tbody>',
-    '</table>',
-  }, '\n')
+  local page = pandoc.Pandoc({}, {pagetitle = "jfin.net", entries = rows})
+  write_page(page, STAGING, template)
 end
 
--- renders the site index table to the home page. the table is read as html,
--- like the shell version, so pandoc's own table markup comes out the same
-function render_site_index(table_html, shared, output)
-  local doc = pandoc.read(table_html, 'html')
-  doc.meta.pagetitle = site_name
-  system.write_file(output, pandoc.write(doc, 'html', shared))
-end
 
--- publish ---------------------------------------------------------------------
-
--- swaps staging in for the live site; the gap between the two renames is
--- instant, unlike rebuilding in place
-function publish(staging, live)
-  -- clears any .old left by an earlier build that died mid-publish
-  remove_if_present(live .. '.old')
-  if pcall(system.list_directory, live) then
-    system.rename(live, live .. '.old')
-  end
-  system.rename(staging, live)
-  remove_if_present(live .. '.old')
-end
-
--- the lua api has no exists check; listing a missing dir fails, so that
--- stands in for one
-function remove_if_present(dir)
-  if pcall(system.list_directory, dir) then
-    system.remove_directory(dir, true)
+-- Copies everything in a dir except the template, including the dirs inside
+-- it. Returns nothing.
+--   from: the dir to copy
+--   to: the dir to copy into, made if needed
+function copy_resources(from, to)
+  system.make_directory(to, true)
+  for _, name in ipairs(system.list_directory(from)) do
+    local source, copy = path.join{from, name}, path.join{to, name}
+    if path.exists(source, "directory") then
+      copy_resources(source, copy)
+    elseif name ~= TEMPLATE then
+      system.copy(source, copy)
+    end
   end
 end
 
--- run -------------------------------------------------------------------------
 
-main()
+-- Prints the number of entries and the pinned ones, so that a forgotten date
+-- gets noticed. Returns nothing.
+--   entries: the sorted list of entries
+function print_summary(entries)
+  print("built " .. #entries .. " entries from " .. CONTENT .. "/")
+  for _, entry in ipairs(entries) do
+    if not entry.date then print("pinned (no date): " .. entry.slug) end
+  end
+end
+
+
+-- Run from the project root, wherever the script was started.
+system.with_working_directory(path.directory(arg[0]), main)

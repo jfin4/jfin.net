@@ -1,0 +1,49 @@
+$-- The template for every page. build.lua provides:
+$--
+$--   pagetitle  plain text title, for the browser tab
+$--   entries    index only: a list of entries, each with a slug, a title, and
+$--              an optional date
+$--   title      entries only: the heading
+$--   date       optional, YYYY-MM-DD
+$--   updated    optional, YYYY-MM-DD
+$--   edit-url   dated entries only: the GitHub edit page
+$--
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$pagetitle$</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+$if(entries)$
+<h1><a href="/">jfin.net</a></h1>
+$else$
+<a href="/">jfin.net</a>
+$endif$
+</header>
+<main>
+$if(entries)$
+<ul class="entries" role="list">
+$for(entries)$
+<li>$if(entries.date)$<time>$entries.date$</time> $endif$<a href="/$entries.slug$/">$entries.title$</a></li>
+$endfor$
+</ul>
+$else$
+<article>
+<h1>$title$</h1>
+$if(date)$
+<p class="dates"><time>$date$</time>$if(updated)$, updated <time>$updated$</time>$endif$</p>
+$endif$
+$body$
+</article>
+$endif$
+</main>
+$if(edit-url)$
+<footer><a href="$edit-url$">Suggest an edit</a></footer>
+$endif$
+</body>
+</html>

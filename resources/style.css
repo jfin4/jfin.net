@@ -1,0 +1,275 @@
+/* Contents: fonts, colors and sizes, page, text, figures and tables, code,
+   index, notes, notes in the margin, print. */
+
+
+/* Fonts. Made by tools/make-fonts.sh. */
+
+@font-face {
+  font-family: "Jfin Sans";
+  src: url("/fonts/body-regular.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Jfin Sans";
+  font-weight: bold;
+  src: url("/fonts/body-bold.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Jfin Sans";
+  font-style: italic;
+  src: url("/fonts/body-italic.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Jfin Code";
+  src: url("/fonts/code-regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+
+/* Colors and sizes */
+
+:root {
+  color-scheme: light dark;
+  --background: #fdfdfb;
+  --text: #222;
+
+  --text-size: 1.125rem;
+  --small-size: 1rem;      /* notes, captions, and dates */
+
+  --column: 36rem;         /* width of the text */
+  --gap: 2.5rem;           /* space between the text and the margin notes */
+  --margin: 15rem;         /* width of the margin notes */
+  --tap: 0.3rem;           /* extra clickable space around note numbers */
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --background: #161616;
+    --text: #ddd;
+  }
+  /* Figures are drawn in black on a transparent background. */
+  img[src$=".svg"] { filter: invert(1) hue-rotate(180deg); }
+}
+
+
+/* Page */
+
+body {
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: 1rem;
+  background: var(--background);
+  color: var(--text);
+  font: var(--text-size)/1.5 "Jfin Sans", sans-serif;
+  overflow-wrap: break-word;
+}
+header { margin-bottom: 2rem; }
+header h1 { margin: 0; font: inherit; }
+footer { margin-top: 3rem; }
+
+
+/* Text */
+
+a { color: inherit; }
+h1, h2, h3, h4, h5, h6 { margin: 2rem 0 0.5rem; line-height: 1.2; }
+h1 { font-size: 2rem; }
+h2 { font-size: 1.5rem; }
+h3, h4, h5, h6 { font-size: var(--text-size); }
+blockquote { margin-left: 1rem; }
+
+/* Bullets are the font's own, at every level. The spaces set the distance to
+   the text. */
+ul { list-style-type: "•  "; }
+.dates { margin-top: 0; font-size: var(--small-size); }
+
+
+/* Figures and tables */
+
+img { max-width: 100%; height: auto; }
+figure { margin: 1.5rem 0; }
+figcaption, caption {
+  font-size: var(--small-size);
+  line-height: 1.4;
+  text-align: left;
+}
+caption { padding-bottom: 0.5rem; }
+
+/* A table that is too wide scrolls by itself, not with the page. Only block
+   elements can scroll, hence the display. */
+table {
+  display: block;
+  margin: 1.5rem 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+th, td {
+  padding: 0.2rem 1rem 0.2rem 0;
+  text-align: left;
+  vertical-align: top;
+}
+th:last-child, td:last-child { padding-right: 0; }
+
+/* Thick rules above and below the table. They are on the table's parts because
+   a border on the table itself would also enclose the caption. The long
+   selector is for tables without a header, where the body comes first. */
+thead, table:not(:has(thead)) tbody { border-top: 2px solid; }
+tbody:last-child, tfoot { border-bottom: 2px solid; }
+
+/* A fine rule below each header cell. */
+thead th { border-bottom: 1px solid; vertical-align: bottom; }
+tbody tr:first-child > * { padding-top: 0.4rem; }
+
+
+/* Code */
+
+code { font-family: "Jfin Code", monospace; font-size: 0.9em; }
+pre { margin-left: 1rem; overflow-x: auto; line-height: 1.4; }
+
+
+/* Index */
+
+.entries { margin: 0; padding: 0; list-style: none; }
+.entries li {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  margin-bottom: 0.5rem;
+}
+.entries a { grid-column: 2; }  /* also when there is no date */
+
+
+/* Notes. Pandoc puts them in a list at the end of the entry. */
+
+.footnotes { font-size: var(--small-size); line-height: 1.4; }
+
+/* The padding makes the small number easier to tap. The negative margin
+   cancels it, so that the text does not move. */
+.footnote-ref { margin: calc(-1 * var(--tap)); padding: var(--tap); }
+.footnote-ref sup { line-height: 0; }  /* keeps line spacing even */
+
+/* Each note's number is its link back to the text. Pandoc ends every note
+   with a back arrow link, so hide the arrow, and show the link as the number,
+   in the place where the list would have put it. Notes have their own counter
+   because Firefox miscounts the built-in one after a list inside a note. The
+   arrow is hidden with a font size of 0, not display: none, because the link
+   must stay. The underline is on the number because Firefox does not draw it
+   on text of size 0. The --tap terms add tap space without moving the
+   number. */
+.footnotes > ol { counter-reset: note; padding-left: 2rem; }
+.footnotes > ol > li {
+  position: relative;
+  list-style: none;
+  counter-increment: note;
+}
+.footnote-back {
+  position: absolute;
+  top: calc(-1 * var(--tap));
+  right: calc(100% + 0.4rem - var(--tap));
+  padding: var(--tap);
+  font-size: 0;
+  text-decoration: none;
+}
+.footnote-back::before {
+  content: counter(note) ".";
+  font-size: var(--small-size);
+  text-decoration: underline;
+}
+
+
+/* Notes in the margin, on wide screens. Browsers that do not know anchor
+   positioning keep the list at the end. */
+
+@supports (anchor-name: --a) and (top: anchor(--a top)) {
+  @media screen and (min-width: 62rem) {
+    /* Shift the page left, so that text and margin are centered together.
+       This includes pages without notes, so that nothing moves between
+       pages. */
+    body {
+      position: relative;
+      left: calc((var(--gap) + var(--margin)) / -2);
+    }
+    article { position: relative; }
+    .footnotes hr { display: none; }
+    .footnotes > ol { margin: 0; padding: 0; }
+    .footnotes > ol > li {
+      position: absolute;
+      left: calc(100% + var(--gap));
+      width: var(--margin);
+      /* Level with the reference, or below the previous note if that is
+         lower. Every note has the same anchor name. Inside a note, the name
+         means the nearest earlier note; the first note has none, and uses
+         0px. --ref is the name of the note's own reference, set below. The
+         --tap term undoes the padding of the reference. */
+      anchor-name: --note;
+      top: max(
+        anchor(var(--ref) top) + var(--tap),
+        anchor(--note bottom, 0px) + 0.75rem
+      );
+    }
+    .footnotes > ol > li > :first-child { margin-top: 0; }
+    .footnotes > ol > li > :last-child { margin-bottom: 0; }
+
+    /* Pair each reference with its note. build.lua stops if an entry has more
+       notes than this list. */
+    #fnref1 { anchor-name: --ref1; } #fn1 { --ref: --ref1; }
+    #fnref2 { anchor-name: --ref2; } #fn2 { --ref: --ref2; }
+    #fnref3 { anchor-name: --ref3; } #fn3 { --ref: --ref3; }
+    #fnref4 { anchor-name: --ref4; } #fn4 { --ref: --ref4; }
+    #fnref5 { anchor-name: --ref5; } #fn5 { --ref: --ref5; }
+    #fnref6 { anchor-name: --ref6; } #fn6 { --ref: --ref6; }
+    #fnref7 { anchor-name: --ref7; } #fn7 { --ref: --ref7; }
+    #fnref8 { anchor-name: --ref8; } #fn8 { --ref: --ref8; }
+    #fnref9 { anchor-name: --ref9; } #fn9 { --ref: --ref9; }
+    #fnref10 { anchor-name: --ref10; } #fn10 { --ref: --ref10; }
+    #fnref11 { anchor-name: --ref11; } #fn11 { --ref: --ref11; }
+    #fnref12 { anchor-name: --ref12; } #fn12 { --ref: --ref12; }
+    #fnref13 { anchor-name: --ref13; } #fn13 { --ref: --ref13; }
+    #fnref14 { anchor-name: --ref14; } #fn14 { --ref: --ref14; }
+    #fnref15 { anchor-name: --ref15; } #fn15 { --ref: --ref15; }
+    #fnref16 { anchor-name: --ref16; } #fn16 { --ref: --ref16; }
+    #fnref17 { anchor-name: --ref17; } #fn17 { --ref: --ref17; }
+    #fnref18 { anchor-name: --ref18; } #fn18 { --ref: --ref18; }
+    #fnref19 { anchor-name: --ref19; } #fn19 { --ref: --ref19; }
+    #fnref20 { anchor-name: --ref20; } #fn20 { --ref: --ref20; }
+    #fnref21 { anchor-name: --ref21; } #fn21 { --ref: --ref21; }
+    #fnref22 { anchor-name: --ref22; } #fn22 { --ref: --ref22; }
+    #fnref23 { anchor-name: --ref23; } #fn23 { --ref: --ref23; }
+    #fnref24 { anchor-name: --ref24; } #fn24 { --ref: --ref24; }
+    #fnref25 { anchor-name: --ref25; } #fn25 { --ref: --ref25; }
+    #fnref26 { anchor-name: --ref26; } #fn26 { --ref: --ref26; }
+    #fnref27 { anchor-name: --ref27; } #fn27 { --ref: --ref27; }
+    #fnref28 { anchor-name: --ref28; } #fn28 { --ref: --ref28; }
+    #fnref29 { anchor-name: --ref29; } #fn29 { --ref: --ref29; }
+    #fnref30 { anchor-name: --ref30; } #fn30 { --ref: --ref30; }
+    #fnref31 { anchor-name: --ref31; } #fn31 { --ref: --ref31; }
+    #fnref32 { anchor-name: --ref32; } #fn32 { --ref: --ref32; }
+    #fnref33 { anchor-name: --ref33; } #fn33 { --ref: --ref33; }
+    #fnref34 { anchor-name: --ref34; } #fn34 { --ref: --ref34; }
+    #fnref35 { anchor-name: --ref35; } #fn35 { --ref: --ref35; }
+    #fnref36 { anchor-name: --ref36; } #fn36 { --ref: --ref36; }
+    #fnref37 { anchor-name: --ref37; } #fn37 { --ref: --ref37; }
+    #fnref38 { anchor-name: --ref38; } #fn38 { --ref: --ref38; }
+    #fnref39 { anchor-name: --ref39; } #fn39 { --ref: --ref39; }
+    #fnref40 { anchor-name: --ref40; } #fn40 { --ref: --ref40; }
+    #fnref41 { anchor-name: --ref41; } #fn41 { --ref: --ref41; }
+    #fnref42 { anchor-name: --ref42; } #fn42 { --ref: --ref42; }
+    #fnref43 { anchor-name: --ref43; } #fn43 { --ref: --ref43; }
+    #fnref44 { anchor-name: --ref44; } #fn44 { --ref: --ref44; }
+    #fnref45 { anchor-name: --ref45; } #fn45 { --ref: --ref45; }
+    #fnref46 { anchor-name: --ref46; } #fn46 { --ref: --ref46; }
+    #fnref47 { anchor-name: --ref47; } #fn47 { --ref: --ref47; }
+    #fnref48 { anchor-name: --ref48; } #fn48 { --ref: --ref48; }
+    #fnref49 { anchor-name: --ref49; } #fn49 { --ref: --ref49; }
+    #fnref50 { anchor-name: --ref50; } #fn50 { --ref: --ref50; }
+  }
+}
+
+
+/* Print */
+
+@media print {
+  :root { color-scheme: light; --background: #fff; --text: #000; }
+  footer { display: none; }
+  pre { white-space: pre-wrap; }
+}
