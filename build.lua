@@ -1,3 +1,5 @@
+#!/usr/bin/env pandoc-lua
+
 -- Builds jfin.net into staging/. See spec.md for the rules it follows.
 --
 --   pandoc-lua build.lua           builds the site from content/

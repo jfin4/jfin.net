@@ -1,6 +1,7 @@
 ---
 title: "A Home Server in the Country: OpenBSD, Fixed Wireless, and Cloudflared"
 date: 2026-09-20
+updated: 2026-12-20
 ---
 
 ## Introduction
@@ -13,14 +14,14 @@ translate a single, public IP address to many private, customer IPs via CGN.
 I could point a domain name to the WISP's public IP, but the WISP would
 have no way of knowing which private IP to route the request to.
 
-A Cloudflare tunnel solves this problem. Instead of pointing a domain name
+A Cloudflare tunnel solves this problem[^1]. Instead of pointing a domain name
 directly to the server, it points to Cloudflare instead. Cloudflare then
 passes the request on to the server. It is able to do this because 1) I have
 told the domain registrar to use Cloudflare's DNS servers, and 2) I have
 created a tunnel to Cloudflare by running a persistent `cloudflared` process
 on the server.
 
-A caveat: OpenBSD is not officially supported by the Cloudflare tunnel client.
+[^1]: A caveat: OpenBSD is not officially supported by the Cloudflare tunnel client.
 That's okay. It's an open-source project written in Go and can be minimally
 patched to build on OpenBSD.
 
