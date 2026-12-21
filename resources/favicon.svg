@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <style>
-    text { font: bold 90px sans-serif; text-anchor: middle }
-    @media (prefers-color-scheme: dark) { text { fill: #fff } }
+    path { fill: #222 }
+    @media (prefers-color-scheme: dark) {
+      path { fill: #ddd }
+    }
   </style>
-  <text x="50" y="75">jf</text>
+  <path d="M25.4 92.6C37.5 92.6 41.3 84.5 41.3 74.7V30.4H28.1V75.1C28.1 80 26.9 82.3 23.4 82.3C22.1 82.3 21.1 82 19.9 81.7L17.6 91.4C19.4 92.1 21.7 92.6 25.4 92.6ZM34.7 23.8C39.2 23.8 42.2 21.1 42.2 16.9C42.2 12.7 39.2 9.9 34.7 9.9C30.3 9.9 27.3 12.7 27.3 16.9C27.3 21.1 30.3 23.8 34.7 23.8ZM55.3 75H68.5V40.7H76.5V30.4H68.5V27.7C68.5 23.1 70.4 21.3 73.6 21.3C75.1 21.3 76.6 21.5 78 21.9L80.6 12.5C78.7 11.7 75.4 10.8 71.7 10.8C59.7 10.8 55.3 18.6 55.3 28V30.5L48.7 30.9V40.7H55.3Z"/>
 </svg>

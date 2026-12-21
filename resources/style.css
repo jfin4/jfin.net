@@ -2,7 +2,7 @@
    index, notes, notes in the margin, print. */
 
 
-/* Fonts. Made by tools/make-fonts.sh. */
+/* Fonts. Made by tools/make-fonts.py. */
 
 @font-face {
   font-family: "Jfin Sans";
@@ -24,6 +24,16 @@
 @font-face {
   font-family: "Jfin Code";
   src: url("/fonts/code-regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+/* Greek and math, which Jfin Sans lacks, from Noto Sans Math. A browser
+   downloads it only for pages with a character in its unicode-range. The
+   ranges match those in tools/make-fonts.py. */
+@font-face {
+  font-family: "Jfin Math";
+  src: url("/fonts/math-regular.woff2") format("woff2");
+  unicode-range: U+0370-03FF, U+2070-209F, U+2100-214F, U+2190-22FF;
   font-display: swap;
 }
 
@@ -62,7 +72,7 @@ body {
   padding: 1rem;
   background: var(--background);
   color: var(--text);
-  font: var(--text-size)/1.5 "Jfin Sans", sans-serif;
+  font: var(--text-size)/1.5 "Jfin Sans", "Jfin Math", sans-serif;
   overflow-wrap: break-word;
 }
 header { margin-bottom: 2rem; }
@@ -77,12 +87,12 @@ h1, h2, h3, h4, h5, h6 { margin: 2rem 0 0.5rem; line-height: 1.2; }
 h1 { font-size: 2rem; }
 h2 { font-size: 1.5rem; }
 h3, h4, h5, h6 { font-size: var(--text-size); }
+.dates { margin-top: 0; font-size: var(--small-size); }  /* below the title */
 blockquote { margin-left: 1rem; }
 
 /* Bullets are the font's own, at every level. The spaces set the distance to
    the text. */
 ul { list-style-type: "•  "; }
-.dates { margin-top: 0; font-size: var(--small-size); }
 
 
 /* Figures and tables */
@@ -147,34 +157,6 @@ pre { margin-left: 1rem; overflow-x: auto; line-height: 1.4; }
    cancels it, so that the text does not move. */
 .footnote-ref { margin: calc(-1 * var(--tap)); padding: var(--tap); }
 .footnote-ref sup { line-height: 0; }  /* keeps line spacing even */
-
-/* Each note's number is its link back to the text. Pandoc ends every note
-   with a back arrow link, so hide the arrow, and show the link as the number,
-   in the place where the list would have put it. Notes have their own counter
-   because Firefox miscounts the built-in one after a list inside a note. The
-   arrow is hidden with a font size of 0, not display: none, because the link
-   must stay. The underline is on the number because Firefox does not draw it
-   on text of size 0. The --tap terms add tap space without moving the
-   number. */
-.footnotes > ol { counter-reset: note; padding-left: 2rem; }
-.footnotes > ol > li {
-  position: relative;
-  list-style: none;
-  counter-increment: note;
-}
-.footnote-back {
-  position: absolute;
-  top: calc(-1 * var(--tap));
-  right: calc(100% + 0.4rem - var(--tap));
-  padding: var(--tap);
-  font-size: 0;
-  text-decoration: none;
-}
-.footnote-back::before {
-  content: counter(note) ".";
-  font-size: var(--small-size);
-  text-decoration: underline;
-}
 
 
 /* Notes in the margin, on wide screens. Browsers that do not know anchor

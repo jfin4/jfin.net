@@ -1,34 +1,36 @@
 #!/usr/bin/env pandoc-lua
 
--- Builds jfin.net into staging/. See spec.md for the rules it follows.
+-- Builds jfin.net into staging/. See README.md for the rules it follows.
 --
---   pandoc-lua build.lua           builds the site from content/
---   pandoc-lua build.lua drafts    builds a preview from another dir instead
+--   ./build.lua           builds the site from content/
+--   ./build.lua drafts    builds a preview from another dir instead
 --
 -- The program reads from top to bottom: main() comes first, then the functions
--- it calls, roughly in the order they are called. Any error stops the build
--- with a message.
+-- it calls, in the order they are called. Any error stops the build with a
+-- message.
 
 local path = pandoc.path
 local system = pandoc.system
 
 local PANDOC_USED = "3.15"  -- the version this script was written for
-local EDIT_URL = "https://github.com/jfin4/jfin.net/edit/main/content/"
 local MAX_NOTES = 50        -- the number of note pairs in style.css
 
-local CONTENT = arg[1] or "content"
+local PUBLISHED = "content"           -- the dir of published entries
+local CONTENT = arg[1] or PUBLISHED   -- the dir being built
 local RESOURCES = "resources"
 local STAGING = "staging"
-local TEMPLATE = "template.html"  -- the only resource that is not published
+local TEMPLATE = "template.html"      -- the only resource not published
+local EDIT_URL =
+  "https://github.com/jfin4/jfin.net/edit/main/" .. PUBLISHED .. "/"
 
 
 -- Builds the whole site. Returns nothing.
 function main()
   warn_about_version()
-  empty_staging()
   local template = get_template()
   local entries = get_entries()
   sort_entries(entries)
+  empty_staging()  -- only now, so that bad content leaves the last build
   for _, entry in ipairs(entries) do
     write_entry(entry, template)
     copy_linked_files(entry)
@@ -50,16 +52,6 @@ function warn_about_version()
 end
 
 
--- Deletes the previous build and makes a new, empty staging dir. Returns
--- nothing.
-function empty_staging()
-  if path.exists(STAGING) then
-    system.remove_directory(STAGING, true)
-  end
-  system.make_directory(STAGING)
-end
-
-
 -- Returns the page template, compiled.
 function get_template()
   return pandoc.template.compile(
@@ -68,8 +60,11 @@ end
 
 
 -- Returns a list of all entries, in no particular order. Dirs without an
--- index.md are skipped.
+-- index.md are skipped. Stops the build if the content dir does not exist.
 function get_entries()
+  if not path.exists(CONTENT, "directory") then
+    fail("there is no dir called " .. CONTENT)
+  end
   local entries = {}
   for _, slug in ipairs(system.list_directory(CONTENT)) do
     if path.exists(path.join{CONTENT, slug, "index.md"}, "file") then
@@ -80,37 +75,37 @@ function get_entries()
 end
 
 
+-- Prints an error and ends the program. Does not return.
+--   message: what is wrong
+function fail(message)
+  io.stderr:write("error: ", message, "\n")
+  os.exit(1)
+end
+
+
 -- Reads and checks one entry.
 --   slug: the name of the entry dir
 -- Returns a table:
---   slug     the same slug
---   doc      the pandoc document
---   title    the title as plain text
---   date     YYYY-MM-DD, or nil if the entry is pinned
---   updated  YYYY-MM-DD, or nil
---   files    paths of the files it links to, relative to the entry dir
+--   slug         the same slug
+--   doc          the pandoc document
+--   plain_title  the title as plain text; doc.meta.title keeps its formatting
+--   date         YYYY-MM-DD, or nil if the entry is pinned
+--   updated      YYYY-MM-DD, or nil
+--   files        paths of the files it links to, relative to the entry dir
 function read_entry(slug)
   local text = system.read_file(path.join{CONTENT, slug, "index.md"})
   local ok, doc = pcall(pandoc.read, text, "markdown")
-  if not ok then stop(slug, tostring(doc)) end
+  if not ok then fail_entry(slug, tostring(doc)) end
 
   local entry = {
     slug = slug,
     doc = doc,
-    title = pandoc.utils.stringify(doc.meta.title or ""),
+    plain_title = pandoc.utils.stringify(doc.meta.title or ""),
     date = get_date(slug, doc, "date"),
     updated = get_date(slug, doc, "updated"),
     files = get_linked_files(slug, doc),
   }
-
-  if entry.title == "" then stop(slug, "title is missing") end
-  if entry.updated and not entry.date then
-    stop(slug, "updated needs a date as well")
-  end
-  if path.exists(path.join{RESOURCES, slug}) or slug == "index.html" then
-    stop(slug, "the site has a file or dir with the same name")
-  end
-  check_note_count(slug, doc)
+  check_entry(entry)
   return entry
 end
 
@@ -118,9 +113,8 @@ end
 -- Prints an error about an entry and ends the program. Does not return.
 --   slug: the entry's slug
 --   problem: what is wrong
-function stop(slug, problem)
-  io.stderr:write("error: ", CONTENT, "/", slug, ": ", problem, "\n")
-  os.exit(1)
+function fail_entry(slug, problem)
+  fail(CONTENT .. "/" .. slug .. ": " .. problem)
 end
 
 
@@ -137,7 +131,7 @@ function get_date(slug, doc, field)
   -- March 2, so a real date is one that comes back unchanged.
   if not year or date ~= os.date("%Y-%m-%d",
       os.time{year = year, month = month, day = day, hour = 12}) then
-    stop(slug, field .. " is not a YYYY-MM-DD date: " .. date)
+    fail_entry(slug, field .. " is not a YYYY-MM-DD date: " .. date)
   end
   return date
 end
@@ -177,24 +171,43 @@ function get_linked_file(slug, target)
 
   -- Links to other entries must end in a slash, eg, ../about/. That is the
   -- page's real address; without the slash, the web server has to redirect.
-  -- A preview may link to published entries.
+  -- A preview of drafts may link to published entries.
   local other_slug = file:match("^%.%./([^/]+)/$")
   if other_slug then
     if path.exists(path.join{CONTENT, other_slug, "index.md"})
-        or path.exists(path.join{"content", other_slug, "index.md"}) then
+        or path.exists(path.join{PUBLISHED, other_slug, "index.md"}) then
       return nil
     end
-    stop(slug, "links to an entry that does not exist: " .. target)
+    fail_entry(slug, "links to an entry that does not exist: " .. target)
   end
 
   if file:match("%.%.") then
-    stop(slug, "link is not a file in the entry dir or ../entry/ (with slash): "
+    fail_entry(slug,
+      "link is not a file in the entry dir or ../entry/ (with slash): "
       .. target)
   end
   if not path.exists(path.join{CONTENT, slug, file}, "file") then
-    stop(slug, "links to a file that does not exist: " .. target)
+    fail_entry(slug, "links to a file that does not exist: " .. target)
   end
   return file
+end
+
+
+-- Stops the build if an entry breaks a rule that does not fit elsewhere.
+-- Returns nothing.
+--   entry: the entry, as read_entry makes it
+function check_entry(entry)
+  local slug = entry.slug
+  if entry.plain_title == "" then fail_entry(slug, "title is missing") end
+  if entry.updated and not entry.date then
+    fail_entry(slug, "updated needs a date as well")
+  end
+  -- The site root holds the resources and its own index.html, so an entry
+  -- with one of those names would overwrite it.
+  if path.exists(path.join{RESOURCES, slug}) or slug == "index.html" then
+    fail_entry(slug, "the site has a file or dir with the same name")
+  end
+  check_note_count(slug, entry.doc)
 end
 
 
@@ -206,8 +219,8 @@ function check_note_count(slug, doc)
   local count = 0
   doc:walk{Note = function() count = count + 1 end}
   if count > MAX_NOTES then
-    stop(slug, count .. " notes, but style.css has pairs for " .. MAX_NOTES
-      .. ". Add pairs there and raise MAX_NOTES.")
+    fail_entry(slug, count .. " notes, but style.css has pairs for "
+      .. MAX_NOTES .. ". Add pairs there and raise MAX_NOTES.")
   end
 end
 
@@ -218,11 +231,23 @@ end
 --   entries: the list of entries
 function sort_entries(entries)
   table.sort(entries, function(a, b)
-    if a.date == b.date then return a.title:lower() < b.title:lower() end
+    if a.date == b.date then
+      return a.plain_title:lower() < b.plain_title:lower()
+    end
     if not a.date then return true end
     if not b.date then return false end
     return a.date > b.date
   end)
+end
+
+
+-- Deletes the previous build and makes a new, empty staging dir. Returns
+-- nothing.
+function empty_staging()
+  if path.exists(STAGING) then
+    system.remove_directory(STAGING, true)
+  end
+  system.make_directory(STAGING)
 end
 
 
@@ -231,7 +256,7 @@ end
 --   template: the compiled template
 function write_entry(entry, template)
   local page = pandoc.Pandoc(entry.doc.blocks, {
-    pagetitle = entry.title,
+    pagetitle = entry.plain_title,
     title = entry.doc.meta.title,
     date = entry.date,
     updated = entry.updated,
