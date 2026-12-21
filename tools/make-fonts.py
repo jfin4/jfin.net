@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["fonttools==4.69.1", "brotli==1.2.1"]
@@ -5,6 +7,7 @@
 """Makes the site's font files in resources/fonts/.
 
 Run with: pipx run tools/make-fonts.py
+Or, with fontTools and Brotli installed on the system: ./tools/make-fonts.py
 
 It downloads Adobe's and Noto's releases, checks them against pinned checksums,
 and trims and renames the fonts. The output is committed, so the build does not

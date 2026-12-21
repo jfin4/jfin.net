@@ -1,8 +1,8 @@
 # jfin.net
 
 The source of [jfin.net](https://jfin.net), a personal blog. A pandoc Lua
-script turns markdown into a static site, with side notes, no JavaScript, and
-dark mode. When a choice is not covered here, pick the simpler option.
+script turns markdown into a static site with side notes and dark mode, and no
+JavaScript. When a choice is not covered here, pick the simpler option.
 
 ## Dependencies
 
@@ -12,7 +12,7 @@ dark mode. When a choice is not covered here, pick the simpler option.
 | git | `git` | deploying |
 | rsync, ssh | `rsync`, `openssh` | deploying |
 | Python 3 | `python` | previewing; remaking fonts and favicon |
-| pipx | `python-pipx` | remaking fonts and favicon |
+| pipx, or fontTools and Brotli | `python-pipx`, or `python-fonttools` and `python-brotli` | remaking fonts and favicon |
 
 The server needs `rsync` too, but not pandoc. The build warns if the pandoc
 version differs from 3.15, since pandoc's HTML can change between versions.
@@ -102,13 +102,25 @@ must hold only this site. The server is the SSH alias `server`.
 
 ## Remaking fonts and favicon
 
-Their output is committed, so this is only needed to change them. Both scripts
-pin the versions of what they download.
+Their output is committed, so this is only needed to change them. Run the
+scripts with pipx, which uses the library versions pinned at the top of each
+script:
 
 ```sh
 pipx run tools/make-fonts.py     # resources/fonts/
 pipx run tools/make-favicon.py   # resources/favicon.svg
 ```
+
+Or, with fontTools and Brotli installed on the system, run them directly:
+
+```sh
+./tools/make-fonts.py
+./tools/make-favicon.py
+```
+
+The fonts they download are pinned by checksum either way. Only pipx pins the
+libraries, though, so with system libraries the output may change slightly
+after a library update, and show as changed in git.
 
 - Body text is Source Sans 3 (regular, bold, italic) and code is Source Code
   Pro, trimmed to Western European Latin. Greek, math, and the ↩ that ends

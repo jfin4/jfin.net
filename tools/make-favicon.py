@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["fonttools==4.69.1", "brotli==1.2.1"]
@@ -5,6 +7,7 @@
 """Makes resources/favicon.svg: "jf" in the site's bold font, as shapes.
 
 Run with: pipx run tools/make-favicon.py
+Or, with fontTools and Brotli installed on the system: ./tools/make-favicon.py
 
 A favicon cannot load web fonts, so the letters are stored as outlines, taken
 from resources/fonts/body-bold.woff2. Their colors match the site's text in
